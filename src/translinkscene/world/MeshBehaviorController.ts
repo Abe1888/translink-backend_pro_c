@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ConfigStore } from '../../translinkconfig/ConfigStore';
+import behaviorConfigData from '../../translinkconfig/mesh_behavior_config.json';
 
 export interface MeshBehavior {
     wireframe?: boolean;
@@ -18,17 +18,17 @@ export interface MeshBehaviorConfig {
 }
 
 export class MeshBehaviorController {
-    // Reads live config from ConfigStore on every access — never stale bundle data
-    private get config(): MeshBehaviorConfig {
-        return ConfigStore.get<MeshBehaviorConfig>('behavior');
+    private config: MeshBehaviorConfig;
+
+    constructor() {
+        this.config = behaviorConfigData as MeshBehaviorConfig;
     }
 
     /**
-     * @deprecated Config is now always live from ConfigStore. This method is a no-op
-     * kept for call-site compatibility.
+     * Update the internal config with new data (for realtime updates/HMR)
      */
-    public updateConfig(_newConfig: MeshBehaviorConfig): void {
-        // No-op: ConfigStore.get('behavior') always returns the latest data
+    public updateConfig(newConfig: MeshBehaviorConfig): void {
+        this.config = newConfig;
     }
 
     /**

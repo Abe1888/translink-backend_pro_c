@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { ScrollTrigger } from '@/translinkscene/core/gsap';
 import { CAMERA_CONFIG, RENDERER_CONFIG } from '../../translinkconfig/paths';
-import { ConfigStore } from '../../translinkconfig/ConfigStore';
+import cameraConfigData from '../../translinkconfig/camera_config.json';
 import { setupLighting } from '../core/lights';
 import { createBaseScene } from '../core/scene';
 import { loadHDREnvironment } from './environment';
@@ -319,7 +319,7 @@ export class World {
      * Load camera configuration from JSON
      */
     private loadCameraConfig(): void {
-        const data = ConfigStore.get('camera') as {
+        const data = cameraConfigData as {
             cameraKeyframesDesktop: CameraKeyframe[];
             cameraKeyframesTablet?: CameraKeyframe[];
             cameraKeyframesMobile?: CameraKeyframe[];

@@ -1,23 +1,15 @@
 /**
  * Material Applicator Utility
  *
- * Applies material configurations to loaded 3D models.
- * Config is read at runtime from ConfigStore (live API) — never from a
- * stale compiled bundle — so CMS material edits reflect without a rebuild.
+ * Applies material configurations to loaded 3D models
  */
 
 import * as THREE from 'three';
-import { ConfigStore } from '../../translinkconfig/ConfigStore';
+import materialConfigData from '../../translinkconfig/mesh_material_config.json';
 
-/** Helper: returns the live materials config from ConfigStore */
-function getMaterialsConfig(): Record<string, any> {
-    const data = ConfigStore.get('material');
-    return (data?.materials ?? {}) as Record<string, any>;
-}
+const materialsConfig = materialConfigData.materials as Record<string, any>;
 
 export function applyMaterials(model: THREE.Group): void {
-    const materialsConfig = getMaterialsConfig();
-
     model.traverse((child: THREE.Object3D) => {
         if (!(child as THREE.Mesh).isMesh) return;
 
@@ -47,85 +39,211 @@ export function applyMaterials(model: THREE.Group): void {
             case 'Harness':
                 materialConfig = materialsConfig.harness;
                 break;
+            case 'Prob':
+                materialConfig = materialsConfig.prob;
+                break;
+            case 'Base':
+                materialConfig = materialsConfig.base;
+                break;
             case 'Filter':
                 materialConfig = materialsConfig.filter;
                 break;
             case 'Filter_Wireframe':
                 materialConfig = materialsConfig.filterWireframe;
                 break;
-            case 'Base':
-                materialConfig = materialsConfig.base;
+            case 'Fuel_tank':
+                materialConfig = materialsConfig.fuelTank;
                 break;
-            case 'Prob':
-                materialConfig = materialsConfig.probe;
+            case 'Belt':
+                materialConfig = materialsConfig.belt;
                 break;
+            case 'light':
+                materialConfig = materialsConfig.light;
+                break;
+            case 'virtual_studio':
+                materialConfig = materialsConfig.virtualStudio;
+                break;
+            case 'Truck':
+            case 'Cab_door':
+            case 'Cab_Door_glass_frame':
+                materialConfig = materialsConfig.truckBody;
+                break;
+            case 'Cab_Glass':
+            case 'Cab_door_glass':
+                materialConfig = materialsConfig.truckGlass;
+                break;
+            case 'Truck_Lights':
+                materialConfig = materialsConfig.truckLights;
+                break;
+            case 'axle001_Front_wheel_Left':
+            case 'axle001_Front_wheel_Right':
+            case 'axle002_wheel_Both_Left_Right':
+            case 'axle003_wheel_Both_Left_Right':
+                // Check if name contains 'wheel' part for tire vs hub?
+                // For simplicity, using truckTires for these
+                materialConfig = materialsConfig.truckTires;
+                break;
+            case 'Ground_point':
+            case 'Wall_point':
+            case 'virtual_studio_Ground_Spline_Circle_collisions':
+                mesh.visible = false;
+                return;
             default:
-                // Try mesh-specific config by name
-                if (materialsConfig[name]) {
-                    materialConfig = materialsConfig[name];
+                if (
+                    name.includes('_3D_point') ||
+                    name.includes('_Ref_Point') ||
+                    name.toLowerCase().includes('guide') ||
+                    name.toLowerCase().includes('marker') ||
+                    name.toLowerCase().includes('point')
+                ) {
+                    mesh.visible = false;
+                    return;
                 }
+                break;
         }
 
-        if (!materialConfig) return;
+        if (materialConfig) {
+            const props = { ...materialConfig };
 
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (!mat) return;
+            // Handle hex strings from JSON
+            if (typeof props.color === 'string' && props.color.startsWith('#')) {
+                props.color = new THREE.Color(props.color);
+            }
 
-        if (materialConfig.color !== undefined) {
-            mat.color.setHex(
-                typeof materialConfig.color === 'string'
-                    ? parseInt(materialConfig.color.replace('#', '0x'), 16)
-                    : materialConfig.color
-            );
+            if (typeof props.emissive === 'string' && props.emissive.startsWith('#')) {
+                props.emissive = new THREE.Color(props.emissive);
+            }
+
+            const material = new THREE.MeshPhysicalMaterial(props);
+
+            if (name === 'virtual_studio') {
+                material.side = THREE.DoubleSide;
+            }
+
+            mesh.material = material;
+            mesh.material.needsUpdate = true;
         }
-        if (materialConfig.metalness !== undefined) mat.metalness = materialConfig.metalness;
-        if (materialConfig.roughness !== undefined) mat.roughness = materialConfig.roughness;
-        if (materialConfig.transparent !== undefined) mat.transparent = materialConfig.transparent;
-        if (materialConfig.opacity !== undefined) mat.opacity = materialConfig.opacity;
-        if (materialConfig.wireframe !== undefined) mat.wireframe = materialConfig.wireframe;
-        if (materialConfig.emissive !== undefined) {
-            mat.emissive = new THREE.Color(
-                typeof materialConfig.emissive === 'string'
-                    ? parseInt(materialConfig.emissive.replace('#', '0x'), 16)
-                    : materialConfig.emissive
-            );
-        }
-        if (materialConfig.emissiveIntensity !== undefined) {
-            mat.emissiveIntensity = materialConfig.emissiveIntensity;
-        }
-        mat.needsUpdate = true;
+
+        // mesh.visible = true; // RECOVERY: Let World.ts handle authoritative visibility
+        mesh.frustumCulled = false;
+        // All real-geometry meshes both cast AND receive shadows so inter-component
+        // self-shadowing works throughout S1-S10. virtual_studio is the only mesh
+        // excluded from casting (it is a backdrop, not an object).
+        mesh.castShadow = name !== 'virtual_studio';
+        mesh.receiveShadow = true; // was: name === 'virtual_studio' — blocked all self-shadowing
     });
+
+    // Call the theme applicator immediately to apply starting theme properties
+    const isDark = document.documentElement.classList.contains('dark');
+    applyThemeToMaterials(model, isDark);
 }
 
-export function applyThemeToMaterials(model: THREE.Group, theme: 'dark' | 'light'): void {
-    const materialsConfig = getMaterialsConfig();
-    const themeConfig = materialsConfig[`theme_${theme}`] as Record<string, any> | undefined;
-    if (!themeConfig) return;
-
+/**
+ * Dynamically updates all mesh materials based on whether the dark theme is active.
+ * Implements high-end space-graphite obsidian truck panels, dark polished steel,
+ * glowing red fuel cover accents, and neon tech brand logos.
+ */
+export function applyThemeToMaterials(model: THREE.Group, isDark: boolean): void {
     model.traverse((child: THREE.Object3D) => {
         if (!(child as THREE.Mesh).isMesh) return;
+
         const mesh = child as THREE.Mesh;
-        const override = themeConfig[mesh.name];
-        if (!override) return;
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (!mat) return;
-        if (override.color !== undefined) {
-            mat.color.setHex(
-                typeof override.color === 'string'
-                    ? parseInt(override.color.replace('#', '0x'), 16)
-                    : override.color
-            );
+        const name = mesh.name;
+        const mat = mesh.material as THREE.MeshPhysicalMaterial;
+        if (!mat || !mat.isMeshStandardMaterial) return;
+
+        switch (name) {
+            case 'virtual_studio':
+                mat.color.set(isDark ? '#0c0e12' : '#f5f1e8');
+                mat.roughness = 1.0;
+                mat.metalness = 0.0;
+                break;
+
+            case 'Truck':
+            case 'Cab_door':
+            case 'Cab_Door_glass_frame':
+                mat.color.set(isDark ? '#1d2330' : '#d8d4d0');
+                mat.roughness = isDark ? 0.24 : 0.95;
+                mat.metalness = isDark ? 0.72 : 0.0;
+                mat.envMapIntensity = isDark ? 2.6 : 0.5;
+                if ('clearcoat' in mat) {
+                    mat.clearcoat = 1.0;
+                    mat.clearcoatRoughness = isDark ? 0.08 : 0.05;
+                }
+                break;
+
+            case 'Fuel_tank':
+                mat.color.set(isDark ? '#1a1f29' : '#d1d5db');
+                mat.roughness = isDark ? 0.2 : 0.38;
+                mat.metalness = 0.95;
+                mat.envMapIntensity = isDark ? 1.6 : 0.3;
+                break;
+
+            case 'Fuel_Head_cover':
+                mat.color.set('#c0202f');
+                mat.roughness = isDark ? 0.1 : 0.72;
+                mat.metalness = isDark ? 0.3 : 0.0;
+                if ('clearcoat' in mat) {
+                    mat.clearcoat = isDark ? 0.9 : 0.1;
+                    mat.clearcoatRoughness = isDark ? 0.1 : 0.35;
+                }
+                if (mat.emissive) {
+                    mat.emissive.set(isDark ? '#c0202f' : '#000000');
+                    mat.emissiveIntensity = isDark ? 0.25 : 0.0;
+                }
+                break;
+
+            case 'Fuel_Head':
+                mat.color.set(isDark ? '#13161d' : '#161616');
+                mat.roughness = isDark ? 0.2 : 0.35;
+                mat.metalness = isDark ? 0.6 : 0.4;
+                if ('clearcoat' in mat) {
+                    mat.clearcoat = isDark ? 0.8 : 0.6;
+                    mat.clearcoatRoughness = isDark ? 0.1 : 0.1;
+                }
+                break;
+
+            case 'Prob':
+                mat.color.set('#fafafa');
+                mat.roughness = isDark ? 0.05 : 0.1;
+                mat.metalness = 0.95;
+                mat.envMapIntensity = isDark ? 1.6 : 1.0;
+                break;
+
+            case 'Base':
+                mat.color.set(isDark ? '#1a1e26' : '#2a2a2a');
+                mat.roughness = isDark ? 0.25 : 0.4;
+                mat.metalness = isDark ? 0.85 : 0.8;
+                break;
+
+            case 'Filter_Wireframe':
+                mat.color.set('#c0202f');
+                if (mat.emissive) {
+                    mat.emissive.set(isDark ? '#c0202f' : '#000000');
+                    mat.emissiveIntensity = isDark ? 0.4 : 0.0;
+                }
+                break;
+
+            case 'Text_Translink_pro':
+            case 'Logo_Translink_pro':
+                mat.color.set('#ffffff');
+                if (mat.emissive) {
+                    mat.emissive.set('#ffffff');
+                    mat.emissiveIntensity = isDark ? 1.3 : 0.8;
+                }
+                break;
+
+            case 'Bolt_01':
+            case 'Bolt_02':
+            case 'Bolt_03':
+            case 'Bolt_04':
+                mat.color.set(isDark ? '#1f2937' : '#2a2a2a');
+                mat.roughness = isDark ? 0.2 : 0.4;
+                mat.metalness = isDark ? 0.9 : 0.8;
+                break;
         }
-        if (override.emissive !== undefined) {
-            mat.emissive = new THREE.Color(
-                typeof override.emissive === 'string'
-                    ? parseInt(override.emissive.replace('#', '0x'), 16)
-                    : override.emissive
-            );
-        }
-        if (override.emissiveIntensity !== undefined) mat.emissiveIntensity = override.emissiveIntensity;
-        if (override.metalness !== undefined) mat.metalness = override.metalness;
-        if (override.roughness !== undefined) mat.roughness = override.roughness;
+
         mat.needsUpdate = true;
     });
 }
+
